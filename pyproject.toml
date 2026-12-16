@@ -31,6 +31,9 @@ __version__ = "{version}"
 asyncio_mode = "auto"
 addopts = [
     "-vsx",
+    "--log-disable=httpcore.http11",
+    "--log-disable=httpcore.connection",
+    "--log-cli-level=DEBUG",
 ]
  
 [tool.mypy]
