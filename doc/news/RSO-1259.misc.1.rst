@@ -1,0 +1,1 @@
+In ``pyproject.toml``, updated the pytest configuration to run with the ``-vsx`` options, disable noisy http loggers and set ``faulthandler_timeout``.
