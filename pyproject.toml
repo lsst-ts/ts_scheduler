@@ -29,6 +29,14 @@ __version__ = "{version}"
  
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+addopts = [
+    "-vsx",
+    "--log-disable=httpcore.http11",
+    "--log-disable=httpcore2.http11",
+    "--log-disable=httpx2",
+    "--log-disable=httpcore.connection",
+    "--log-cli-level=DEBUG",
+]
  
 [tool.mypy]
 disallow_untyped_defs = "True"
