@@ -29,6 +29,7 @@ import contextlib
 import dataclasses
 import functools
 import logging
+import multiprocessing
 import os
 import shutil
 import subprocess
@@ -2217,7 +2218,11 @@ class SchedulerCSC(salobj.ConfigurableCsc):
     async def _handle_lfoa(self, file_name):
         """Handle publishing large file object available (LFOA)."""
 
-        with ProcessPoolExecutor(max_workers=1) as pool:
+        # Do not use fork (default on Linux for Python < 3.14), it is not safe
+        # in a multi-threaded process.
+        with ProcessPoolExecutor(
+            max_workers=1, mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
             loop = asyncio.get_running_loop()
 
             url = await loop.run_in_executor(
