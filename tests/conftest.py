@@ -33,7 +33,8 @@ from lsst.ts import utils
 from lsst.ts.scheduler.utils import efd_utils
 from rubin_scheduler.data.data_sets import get_data_dir
 from rubin_scheduler.data.rs_download_sky import MyHTMLParser
-from rubin_scheduler.data.scheduler_download_data import download_rubin_data
+from rubin_scheduler.data.scheduler_download_data import data_dict, download_rubin_data
+from rubin_scheduler.utils import SURVEY_START_MJD
 
 DDS_VERSION = True
 
@@ -174,34 +175,19 @@ def download_sky_file(path: pathlib.Path, mjd: float) -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def get_skybrightness_data() -> None:
-    """Download sky brightness file required to run the test."""
+    """Download rubin data and sky brightness files required by the tests."""
 
-    mjd = utils.astropy_time_from_tai_unix(utils.current_tai()).mjd
+    # This must run before downloading individual sky files, because it deletes
+    # the existing data directories when their versions are out of date.
+    download_rubin_data(file_dict=data_dict(), update=True)
 
     sky_brightness_data_dir = pathlib.Path(get_data_dir()) / "skybrightness_pre"
 
-    if not has_required_sky_file(sky_brightness_data_dir, mjd):
-        # Download file
-        download_sky_file(sky_brightness_data_dir, mjd)
+    mjd_today = utils.astropy_time_from_tai_unix(utils.current_tai()).mjd
 
-    if not has_required_sky_file(sky_brightness_data_dir, 60980.5):
-        # Download file
-        download_sky_file(sky_brightness_data_dir, 60980.5)
-
-    download_rubin_data(
-        file_dict={
-            "scheduler": "scheduler_2025_10_27.tgz",
-            "site_models": "site_models_2023_10_02.tgz",
-            "skybrightness_pre": "skybrightness_pre_2025_12_01.tgz",
-            "utils": "utils_2023_11_02.tgz",
-        },
-        dirs=None,
-        print_versions_only=False,
-        update=True,
-        force=False,
-        url_base="https://s3df.slac.stanford.edu/data/rubin/sim-data/rubin_sim_data/",
-        tdqm_disable=False,
-    )
+    for mjd in (SURVEY_START_MJD, mjd_today):
+        if not has_required_sky_file(sky_brightness_data_dir, mjd):
+            download_sky_file(sky_brightness_data_dir, mjd)
 
 
 @pytest.fixture(scope="session", autouse=True)
