@@ -1,1 +1,0 @@
-In ``lfa_client.py``, fixed issue that was causing the client to download the LFA data every time it was called.

@@ -1,1 +1,0 @@
-In ``tests/test_advanced_target_loop.py``, updated ``test_with_queue`` to use ``aget`` to retrieve the predicted schedule and increased ``SCRIPT_TIMEOUT``.
