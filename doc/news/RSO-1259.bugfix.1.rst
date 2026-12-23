@@ -1,0 +1,1 @@
+In ``driver/feature_scheduler.py`` and ``scheduler_csc.py``, use the ``spawn`` start method for process pools, to avoid deadlocks on Linux when OpenMP is already in use in the CSC process.

@@ -1,4 +1,4 @@
-# This file is part of ts-scheduler.
+# This file is part of ts_scheduler.
 #
 # Developed for the Vera C. Rubin Observatory Telescope and Site Systems.
 # This product includes software developed by the LSST Project
@@ -131,11 +131,14 @@ class LFAClient:
         for time, data in efd_data.iterrows():
             url = data["url"]
 
-            save_path = get_filename_from_url(url)
+            # The file is stored locally using only the basename of the url
+            # path, so make sure we check for existence of that same file.
+            save_path_name = get_filename_from_url(url).name
 
-            save_path_name = save_path.name
-
-            if not save_path.exists():
+            if (
+                save_path_name not in self.lfa_data
+                and not pathlib.Path(save_path_name).exists()
+            ):
                 await retrieve_lfa_file(url=url, save_path=save_path_name)
 
             if save_path_name not in self.lfa_data:
