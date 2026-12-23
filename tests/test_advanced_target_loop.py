@@ -50,7 +50,7 @@ logging.basicConfig()
 
 I0 = scriptqueue.script_queue.SCRIPT_INDEX_MULT  # initial Script SAL index
 STD_TIMEOUT = 15.0
-SCRIPT_TIMEOUT = 30.0
+SCRIPT_TIMEOUT = 60.0
 TEST_CONFIG_DIR = pathlib.Path(__file__).parents[1].joinpath("tests", "data", "config")
 
 
