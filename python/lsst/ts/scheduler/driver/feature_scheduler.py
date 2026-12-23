@@ -23,6 +23,7 @@ import asyncio
 import functools
 import importlib
 import math
+import multiprocessing
 import os
 import pathlib
 import pickle
@@ -207,7 +208,12 @@ class FeatureScheduler(Driver):
                 get_scheduler_configuration, scheduler_config=scheduler_config
             )
             loop = asyncio.get_running_loop()
-            with ProcessPoolExecutor() as executor:
+            # Do not use fork (default on Linux for Python < 3.14). The child
+            # process deadlocks if OpenMP (e.g. used by healpy) was already
+            # used in this process.
+            with ProcessPoolExecutor(
+                mp_context=multiprocessing.get_context("spawn")
+            ) as executor:
                 scheduler, nside, seed = await loop.run_in_executor(
                     executor, _get_scheduler_configuration
                 )
