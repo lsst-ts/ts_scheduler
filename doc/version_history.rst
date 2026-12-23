@@ -6,6 +6,25 @@ Version History
 
 .. towncrier release notes start
 
+v2.11.1 (2026-12-23)
+====================
+
+Bug Fixes
+---------
+
+- In ``lfa_client.py``, fixed issue that was causing the client to download the LFA data every time it was called. (`RSO-1259 <https://rubinobs.atlassian.net//browse/RSO-1259>`_)
+- In ``driver/feature_scheduler.py`` and ``scheduler_csc.py``, use the ``spawn`` start method for process pools, to avoid deadlocks on Linux when OpenMP is already in use in the CSC process. (`RSO-1259 <https://rubinobs.atlassian.net//browse/RSO-1259>`_)
+
+
+Other Changes and Additions
+---------------------------
+
+- Updated headers. (`RSO-1259 <https://rubinobs.atlassian.net//browse/RSO-1259>`_)
+- In ``pyproject.toml``, updated the pytest configuration to run with the ``-vsx`` options, disable noisy http loggers and set ``faulthandler_timeout``. (`RSO-1259 <https://rubinobs.atlassian.net//browse/RSO-1259>`_)
+- In ``tests/conftest.py``, updated the ``get_skybrightness_data`` fixture to download the correct sky brightness files. (`RSO-1259 <https://rubinobs.atlassian.net//browse/RSO-1259>`_)
+- In ``tests/test_advanced_target_loop.py``, updated ``test_with_queue`` to use ``aget`` to retrieve the predicted schedule and increased ``SCRIPT_TIMEOUT``. (`RSO-1259 <https://rubinobs.atlassian.net//browse/RSO-1259>`_)
+
+
 v2.11.0 (2026-10-05)
 ====================
 

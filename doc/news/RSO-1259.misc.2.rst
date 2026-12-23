@@ -1,1 +1,0 @@
-In ``tests/conftest.py``, updated the ``get_skybrightness_data`` fixture to download the correct sky brightness files.
