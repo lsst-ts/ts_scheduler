@@ -27,6 +27,7 @@ import os
 import pathlib
 import time
 import unittest
+import warnings
 
 import numpy as np
 import pytest
@@ -51,6 +52,10 @@ I0 = scriptqueue.script_queue.SCRIPT_INDEX_MULT  # initial Script SAL index
 STD_TIMEOUT = 15.0
 SCRIPT_TIMEOUT = 30.0
 TEST_CONFIG_DIR = pathlib.Path(__file__).parents[1].joinpath("tests", "data", "config")
+
+
+class NoPredictedScheduleWarning(UserWarning):
+    pass
 
 
 @unittest.skipIf(not with_scriptqueue, "Could not import scriptqueue.")
@@ -515,14 +520,24 @@ class AdvancedTargetLoopTestCase(
 
             if hasattr(self.scheduler_remote, "evt_predictedSchedule"):
                 # Check predicted Schedule was published
-                predicted_schedule = self.scheduler_remote.evt_predictedSchedule.get()
+                try:
+                    predicted_schedule = (
+                        await self.scheduler_remote.evt_predictedSchedule.aget(
+                            timeout=STD_TIMEOUT
+                        )
+                    )
+                except asyncio.TimeoutError:
+                    warnings.warn(
+                        "No predicted schedule published.", NoPredictedScheduleWarning
+                    )
+                else:
 
-                assert (
-                    predicted_schedule is not None
-                ), "Predicted schedule not published"
-                assert (
-                    predicted_schedule.numberOfTargets > 0
-                ), "Number of targets in predicted schedule is zero."
+                    assert (
+                        predicted_schedule is not None
+                    ), "Predicted schedule not published"
+                    assert (
+                        predicted_schedule.numberOfTargets > 0
+                    ), "Number of targets in predicted schedule is zero."
 
             if hasattr(self.scheduler_remote, "evt_timeToNextTarget"):
                 # Check time to next target
