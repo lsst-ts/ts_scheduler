@@ -22,6 +22,7 @@
 __all__ = [
     "NonFinalStates",
     "FailedStates",
+    "EndedProcessStates",
     "block_regex",
     "SchedulerModes",
     "is_uri",
@@ -34,7 +35,7 @@ import enum
 import re
 from urllib.parse import urlparse
 
-from lsst.ts.xml.enums import Script
+from lsst.ts.xml.enums import Script, ScriptQueue
 
 NonFinalStates = frozenset(
     (
@@ -58,6 +59,20 @@ FailedStates = frozenset(
         Script.ScriptState.CONFIGURE_FAILED,
     )
 )
+
+EndedProcessStates = frozenset(
+    (
+        ScriptQueue.ScriptProcessState.LOADFAILED,
+        ScriptQueue.ScriptProcessState.CONFIGURE_FAILED,
+        ScriptQueue.ScriptProcessState.TERMINATED,
+    )
+)
+"""Stores the process states of scripts that will never finish executing.
+
+The state of a script that is removed from the queue before it runs is not
+updated, e.g. it remains CONFIGURED. The only indication that it will not
+execute is the state of the process.
+"""
 
 efd_query_re = re.compile(r"SELECT (.*) FROM (.*) WHERE (.*)")
 
