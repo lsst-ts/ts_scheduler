@@ -32,6 +32,7 @@ from lsst.ts.scheduler.model import _MAX_OBSERVATIONS_FOR_SYNC_REGISTER, Model
 from lsst.ts.scheduler.utils.csc_utils import BlockStatus
 from lsst.ts.scheduler.utils.types import ValidationRules
 from lsst.ts.xml.enums.Script import ScriptState
+from lsst.ts.xml.enums.ScriptQueue import ScriptProcessState
 
 TEST_CONFIG_DIR = pathlib.Path(__file__).parents[1].joinpath("tests", "data", "config")
 
@@ -239,10 +240,63 @@ class TestModel(unittest.IsolatedAsyncioTestCase):
         assert len(self.model.script_info) == 0
         assert len(self.model.get_scheduled_targets()) == 0
 
+    async def test_check_scheduled_targets_scripts_removed(self) -> None:
+        config = self.get_sample_configuration()
+        await self.model.configure(config=config)
+
+        await self.model.load_observing_blocks("../observing_blocks")
+
+        target = DriverTarget(observing_block=self.model.observing_blocks["BLOCK-6"])
+
+        self.model.add_scheduled_target(target=target)
+        for sal_index in (10000, 10001, 10002):
+            target.add_sal_index(sal_index)
+            await self.add_script(sal_index=sal_index)
+
+        # First script completed, second was removed from the queue and third
+        # is still going to execute.
+        self.model.script_info[10000].scriptState = ScriptState.DONE
+        self.model.script_info[10000].processState = ScriptProcessState.DONE
+        self.model.script_info[10001].scriptState = ScriptState.CONFIGURED
+        self.model.script_info[10001].processState = ScriptProcessState.TERMINATED
+        self.model.script_info[10002].scriptState = ScriptState.CONFIGURED
+        self.model.script_info[10002].processState = ScriptProcessState.CONFIGURED
+
+        scheduled_target_info = await self.model.check_scheduled_targets()
+
+        assert scheduled_target_info.removed == []
+        assert self.model.get_scheduled_targets() == [target]
+
+        for script_state, process_state in (
+            # The third script was also removed
+            (ScriptState.CONFIGURED, ScriptProcessState.TERMINATED),
+            # The third script failed to load
+            (ScriptState.UNKNOWN, ScriptProcessState.LOADFAILED),
+            # The third script completed
+            (ScriptState.DONE, ScriptProcessState.DONE),
+        ):
+            with self.subTest(script_state=script_state, process_state=process_state):
+                script_info = self.model.script_info.copy()
+                self.model.script_info[10002].scriptState = script_state
+                self.model.script_info[10002].processState = process_state
+
+                scheduled_target_info = await self.model.check_scheduled_targets()
+
+                assert scheduled_target_info.removed == [target]
+                assert scheduled_target_info.failed == []
+                assert scheduled_target_info.observed == []
+                assert scheduled_target_info.unrecognized == []
+                assert self.model.get_scheduled_targets() == []
+                assert len(self.model.script_info) == 0
+
+                self.model.script_info = script_info
+                self.model.add_scheduled_target(target=target)
+
     async def add_script(self, sal_index: int) -> None:
         script_info = types.SimpleNamespace(
             scriptSalIndex=sal_index,
             scriptState=ScriptState.UNKNOWN,
+            processState=ScriptProcessState.LOADING,
         )
         await self.model.callback_script_info(script_info)
 
