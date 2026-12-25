@@ -1,0 +1,4 @@
+Fixed how the Scheduler handles blocks added by users with the ``addBlock`` command (OBS-2074).
+
+* In ``driver/feature_scheduler.py``, fixed ``save_state`` to ignore targets that were not produced by the feature based scheduler, which caused the Scheduler to go to FAULT when resuming, and ``register_observation``, which prevented these blocks from being reported as completed.
+* In ``model.py`` and ``scheduler_csc.py``, discard targets when their scripts are removed from the queue, instead of waiting for them to finish indefinitely, and report the block as interrupted.

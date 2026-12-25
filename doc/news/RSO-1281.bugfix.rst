@@ -1,0 +1,1 @@
+In ``driver/feature_scheduler.py``, updated the ``FeatureScheduler`` driver to fill all the information in the observations it selects, e.g. five sigma depth, id and sun/moon position, which was left as zero and caused the scheduler to ignore visits with good image quality.
