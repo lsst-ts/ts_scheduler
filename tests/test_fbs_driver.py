@@ -27,8 +27,21 @@ import unittest
 import pytest
 from lsst.ts.scheduler.driver import NoNsideError, NoSchedulerError, SurveyTopology
 from lsst.ts.scheduler.utils.test.feature_scheduler_sim import FeatureSchedulerSim
-from numpy import isscalar, radians
+from numpy import full, isfinite, isscalar, nan, radians
 from rubin_scheduler.scheduler.basis_functions import StrictBandBasisFunction
+from rubin_scheduler.site_models import CloudMap
+from rubin_scheduler.utils import m5_flat_sed
+
+# Observation fields the driver is not required to fill, and why. Any other
+# field must have a value, otherwise the scheduler, which relies on the
+# information in the observations, might silently misbehave.
+OPTIONAL_OBSERVATION_FIELDS = {
+    "rotSkyPos_desired": "Deprecated in rubin_scheduler.",
+    "rotTelPos_backup": "Deprecated in rubin_scheduler.",
+    "flush_by_mjd": "Set by the survey; zero means do not flush.",
+    "target_name": "Optional, set by the survey.",
+    "observation_reason": "Optional, set by the survey.",
+}
 
 
 class TestFeatureSchedulerDriver(unittest.TestCase):
@@ -168,6 +181,115 @@ class TestFeatureSchedulerDriver(unittest.TestCase):
                 assert registered_targets[field][0] == pytest.approx(
                     target.observation[field][0]
                 )
+
+    def test_select_next_target_fills_all_observation_fields(self):
+        """Test that the driver fills all the fields in the observation.
+
+        This loops over the fields defined by rubin_scheduler so it also
+        catches new fields the driver does not know about.
+        """
+        self.configure_scheduler_for_test()
+        cloud_extinction = 0.3
+        self.setup_conditions_for_observation_fields(cloud_extinction)
+
+        observation = self.driver.select_next_target().observation
+
+        missing_fields = [
+            name
+            for name in observation.dtype.names
+            if name not in OPTIONAL_OBSERVATION_FIELDS
+            and (
+                not observation[name][0]
+                or (
+                    observation.dtype[name].kind == "f"
+                    and not isfinite(observation[name][0])
+                )
+            )
+        ]
+
+        assert missing_fields == []
+
+    def test_select_next_target_observation_values(self):
+        """Test the values the driver derives for the observation."""
+        self.configure_scheduler_for_test()
+        cloud_extinction = 0.3
+        self.setup_conditions_for_observation_fields(cloud_extinction)
+
+        target = self.driver.select_next_target()
+        observation = target.observation
+
+        assert observation["ID"][0] == observation["target_id"][0]
+        assert observation["cloud_extinction"][0] == pytest.approx(cloud_extinction)
+        assert observation["FWHM_500"][0] == self.raw_telemetry["seeing"]
+        # Exposure plus shutter time.
+        assert observation["visittime"][0] > observation["exptime"][0]
+        assert observation["fivesigmadepth"][0] == pytest.approx(
+            m5_flat_sed(
+                observation["band"][0],
+                observation["skybrightness"][0],
+                observation["FWHMeff"][0],
+                observation["exptime"][0] / observation["nexp"][0],
+                observation["airmass"][0],
+                nexp=observation["nexp"][0],
+            )
+            - cloud_extinction
+        )
+        # The simulator uses the same approximation; both parallactic angles
+        # must agree to better than a degree, regardless of the convention
+        # used for the wrap.
+        delta_pa = observation["pa"][0] - observation["pseudo_pa"][0]
+        assert abs((delta_pa + radians(180)) % radians(360) - radians(180)) < radians(1)
+
+    def test_select_next_target_without_cloud_map(self):
+        """Test that there is no cloud extinction without cloud maps."""
+        self.configure_scheduler_for_test()
+        self.driver.update_conditions()
+
+        observation = self.driver.select_next_target().observation
+
+        assert observation["cloud_extinction"][0] == 0.0
+        assert observation["fivesigmadepth"][0] > 0.0
+
+    def test_get_cloud_extinction_incomplete_map(self):
+        """Test cloud extinction for maps with missing and outdated data."""
+        self.configure_scheduler_for_test()
+        self.setup_conditions_for_observation_fields(cloud_extinction=0.3)
+
+        extinction_map = self.driver.conditions.cloud_maps.cloud_extinction_hparrays[0]
+        hpid = int(self.driver.conditions.alt.argmax())
+
+        extinction_map[hpid] = nan
+        assert self.driver._get_cloud_extinction(hpid) == pytest.approx(0.3)
+
+        extinction_map[:] = nan
+        assert self.driver._get_cloud_extinction(hpid) == 0.0
+
+        # Maps that are too old are ignored.
+        extinction_map[:] = 0.3
+        self.driver.conditions.cloud_maps.mjds[0] -= 1.0
+        assert self.driver._get_cloud_extinction(hpid) == 0.0
+
+    def setup_conditions_for_observation_fields(self, cloud_extinction):
+        """Setup conditions such that no observation field should be zero.
+
+        Parameters
+        ----------
+        cloud_extinction : `float`
+            Extinction of the, uniform, cloud map (in magnitudes).
+        """
+        self.raw_telemetry["bulk_cloud"] = 0.1
+        # The first target would otherwise have a valid id of zero.
+        self.driver.scheduler.set_target_id_counter(100)
+        # Vetoing targets because of clouds is not what is being tested, and
+        # it fails in rubin_scheduler<4.6.3 for queue managers without basis
+        # functions.
+        self.driver.scheduler.queue_manager.check_clouds = False
+        self.driver.update_conditions()
+        self.driver.conditions.cloud_maps = CloudMap(nside_out=self.driver.nside)
+        self.driver.conditions.cloud_maps.add_frame(
+            full(self.driver.conditions.ra.size, cloud_extinction),
+            mjd=self.driver.conditions.mjd,
+        )
 
     def test_observed_target_does_not_allow_free_band_change(self):
         """Test that registering an observation does not cause the scheduler to
