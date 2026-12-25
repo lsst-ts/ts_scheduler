@@ -692,6 +692,7 @@ class FeatureScheduler(Driver):
         self.conditions.moon_ra = sun_moon_info["moonRA"]
         self.conditions.moon_dec = sun_moon_info["moonDec"]
         self.conditions.sun_alt = sun_moon_info["sunAlt"]
+        self.conditions.sun_az = sun_moon_info["sunAz"]
         self.conditions.sun_ra = sun_moon_info["sunRA"]
         self.conditions.sun_dec = sun_moon_info["sunDec"]
 
