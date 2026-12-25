@@ -39,7 +39,13 @@ from lsst.ts.utils import astropy_time_from_tai_unix, index_generator, tai_from_
 from rubin_scheduler.scheduler.features import Conditions
 from rubin_scheduler.scheduler.utils import ObservationArray, TargetoO
 from rubin_scheduler.site_models import Almanac, CloudMap
-from rubin_scheduler.utils import _ra_dec2_hpid
+from rubin_scheduler.utils import (
+    _angular_separation,
+    _approx_altaz2pa,
+    _ra_dec2_hpid,
+    m5_flat_sed,
+    pseudo_parallactic_angle,
+)
 
 from ..lfa_client import DreamCloudMap
 from ..utils.fbs_utils import SchemaConverter, make_fbs_observation_from_target
@@ -464,11 +470,149 @@ class FeatureScheduler(Driver):
             target.observation["az"] = target.az_rad
             target.observation["clouds"] = self.conditions.bulk_cloud
 
+            self._fill_observation_metadata(
+                target=target, band=effective_filter_name, hpid=hpid
+            )
+
             target.slewtime = slew_time
             target.airmass = target.observation["airmass"][0]
             target.sky_brightness = target.observation["skybrightness"][0]
 
             return target
+
+    def _fill_observation_metadata(
+        self, target: FeatureSchedulerTarget, band: str, hpid: int
+    ) -> None:
+        """Fill the observation fields the scheduler does not set itself.
+
+        The scheduler reads back the information in the observations it is
+        given, and an unset field is indistinguishable from a real value of
+        zero. For instance, StrictBandBasisFunction uses the altitude of the
+        sun and moon to find twilight and moon rise/set transitions, and
+        NGoodSeeingBasisFunction uses the five sigma depth to determine if a
+        visit is good. This is the counterpart of
+        ``ModelObservatory.observation_add_data`` in rubin_scheduler, which
+        does the same for simulations.
+
+        This must be called after the slew time, seeing, sky brightness and
+        airmass are set in the observation and after computing the slew to
+        the target, which sets the target position.
+
+        Parameters
+        ----------
+        target : `FeatureSchedulerTarget`
+            Target with the observation to fill.
+        band : `str`
+            Name of the band to use when computing the depth.
+        hpid : `int`
+            Id of the healpix with the center of the observation.
+        """
+        observation = target.observation
+        observatory_model = self.models["observatory_model"]
+
+        # The target id is unique, which is what is required of the ID. It is
+        # also how it is defined for observations loaded from the EFD.
+        observation["ID"] = target.targetid
+
+        # Sun and moon.
+        observation["sunAlt"] = self.conditions.sun_alt
+        observation["sunAz"] = self.conditions.sun_az
+        observation["sunRA"] = self.conditions.sun_ra
+        observation["sunDec"] = self.conditions.sun_dec
+        observation["moonAlt"] = self.conditions.moon_alt
+        observation["moonAz"] = self.conditions.moon_az
+        observation["moonRA"] = self.conditions.moon_ra
+        observation["moonDec"] = self.conditions.moon_dec
+        observation["moonPhase"] = self.conditions.moon_phase
+        observation["moonDist"] = _angular_separation(
+            target.ra_rad,
+            target.dec_rad,
+            self.conditions.moon_ra,
+            self.conditions.moon_dec,
+        )
+        observation["solarElong"] = _angular_separation(
+            target.ra_rad,
+            target.dec_rad,
+            self.conditions.sun_ra,
+            self.conditions.sun_dec,
+        )
+
+        # Telescope position and timing.
+        observation["lmst"] = self.conditions.lmst
+        observation["cummTelAz"] = target.telaz_rad
+        observation["slewdist"] = _angular_separation(
+            observatory_model.current_state.az_rad,
+            observatory_model.current_state.alt_rad,
+            target.az_rad,
+            target.alt_rad,
+        )
+        observation["visittime"] = (
+            sum(target.exp_times)
+            + target.num_exp * observatory_model.params.shuttertime
+            + max(target.num_exp - 1, 0) * observatory_model.params.readouttime
+        )
+        observation["pa"] = _approx_altaz2pa(
+            target.alt_rad, target.az_rad, self.conditions.site.latitude_rad
+        )
+        pseudo_pa, _, _ = pseudo_parallactic_angle(
+            target.ra,
+            target.dec,
+            observation["mjd"][0],
+            lon=self.conditions.site.longitude,
+            lat=self.conditions.site.latitude,
+            height=self.conditions.site.height,
+        )
+        observation["pseudo_pa"] = np.radians(pseudo_pa)
+
+        # Image quality and depth.
+        observation["FWHM_500"] = self.raw_telemetry.get("seeing", np.nan)
+        observation["FWHM_geometric"] = self.models["seeing"].fwhm_eff_to_fwhm_geom(
+            observation["FWHMeff"]
+        )
+        observation["cloud_extinction"] = self._get_cloud_extinction(hpid)
+        observation["fivesigmadepth"] = (
+            m5_flat_sed(
+                band,
+                observation["skybrightness"],
+                observation["FWHMeff"],
+                observation["exptime"] / observation["nexp"],
+                observation["airmass"],
+                nexp=observation["nexp"],
+            )
+            - observation["cloud_extinction"]
+        )
+
+    def _get_cloud_extinction(self, hpid: int) -> float:
+        """Get the current cloud extinction at a position in the sky.
+
+        Parameters
+        ----------
+        hpid : `int`
+            Id of the healpix to get the extinction for.
+
+        Returns
+        -------
+        `float`
+            Cloud extinction (in magnitudes). Zero if there is no recent
+            cloud map. If the map has no data at the position, the median
+            of the sky above the horizon.
+        """
+        if self.conditions.cloud_maps is None:
+            return 0.0
+
+        # Depending on the version of rubin_scheduler this can be a scalar if
+        # there is no recent map.
+        extinction = np.broadcast_to(
+            self.conditions.cloud_maps.extinction_closest(self.conditions.mjd),
+            self.conditions.ra.shape,
+        )
+
+        if np.isfinite(extinction[hpid]):
+            return float(extinction[hpid])
+
+        valid = np.isfinite(extinction) & (self.conditions.alt > 0.0)
+
+        return float(np.median(extinction[valid])) if valid.any() else 0.0
 
     def _check_need_cwfs(self, target):
         """Check if the target needs curvature wavefront sensing (cwfs).
