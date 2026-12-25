@@ -51,6 +51,7 @@ from .telemetry_stream_handler import TelemetryStreamHandler
 from .too_client import TooClient
 from .utils.csc_utils import (
     BlockStatus,
+    EndedProcessStates,
     FailedStates,
     NonFinalStates,
     block_regex,
@@ -799,6 +800,30 @@ class Model:
                     report += f"\n\t{target.note} failed. Not registering observation."
                     # Remove related script from the list
                     scheduled_targets_info.failed.append(target)
+                    for index in sal_indices:
+                        self.script_info.pop(index)
+                elif any(
+                    [
+                        info.processState in EndedProcessStates
+                        and state in NonFinalStates
+                        for info, state in zip(script_info, scripts_state)
+                    ]
+                ) and not any(
+                    [
+                        info.processState not in EndedProcessStates
+                        and state in NonFinalStates
+                        for info, state in zip(script_info, scripts_state)
+                    ]
+                ):
+                    # One or more scripts were removed from the queue before
+                    # they finished and there is nothing left to execute. The
+                    # state of these scripts will never change, so do not put
+                    # the target back on the list.
+                    report += (
+                        f"\n\t{target.note} scripts removed from the queue. "
+                        "Not registering observation."
+                    )
+                    scheduled_targets_info.removed.append(target)
                     for index in sal_indices:
                         self.script_info.pop(index)
                 elif any([state in NonFinalStates for state in scripts_state]):
