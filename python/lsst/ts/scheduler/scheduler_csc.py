@@ -1734,8 +1734,9 @@ class SchedulerCSC(salobj.ConfigurableCsc):
         -------
         bool
             `True` if all checked scripts where Done or in non-final state.
-            `False` if no scheduled targets to check or if one or more scripts
-            ended up a failed or unrecognized state.
+            `False` if no scheduled targets to check, if one or more scripts
+            ended up a failed or unrecognized state or if the scripts were
+            removed from the queue.
         """
 
         if self.model.get_number_of_scheduled_targets() == 0:
@@ -1745,6 +1746,19 @@ class SchedulerCSC(salobj.ConfigurableCsc):
 
         for target in scheduled_targets_info.observed:
             await self.register_observation(target)
+
+        for target in scheduled_targets_info.removed:
+            # There is nothing left in the queue for these targets, so there
+            # is no need to disturb the other targets.
+            observing_block = target.get_observing_block()
+            await self._update_block_status(
+                block_id=observing_block.program,
+                block_status=BlockStatus.INTERRUPTED,
+                observing_block=observing_block,
+            )
+            await self.model.mark_block_done(observing_block.id)
+            await self.model.remove_block_done_scripts(observing_block.id)
+            target.remove_scheduler_state()
 
         if len(scheduled_targets_info.failed) > 0:
             if self.targets_queue:
@@ -1779,6 +1793,7 @@ class SchedulerCSC(salobj.ConfigurableCsc):
         return (
             len(scheduled_targets_info.failed) == 0
             and len(scheduled_targets_info.unrecognized) == 0
+            and len(scheduled_targets_info.removed) == 0
         )
 
     async def simple_target_production_loop(self):
