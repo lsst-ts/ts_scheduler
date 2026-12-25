@@ -978,6 +978,8 @@ class FeatureScheduler(Driver):
         ----------
         targets_queue : `list`[`DriverTarget`] | None
             List of targets already queued or pulled from the scheduler.
+            Targets that were not produced by the feature based scheduler,
+            e.g. blocks added by users, have no observation and are not saved.
 
         Returns
         -------
@@ -988,12 +990,16 @@ class FeatureScheduler(Driver):
         now = Time.now().to_value("isot")
         filename = f"fbs_scheduler_{now}.p"
 
-        observations = ObservationArray(
-            n=len(targets_queue) if targets_queue is not None else 0
-        )
+        fbs_targets = [
+            target
+            for target in (targets_queue if targets_queue is not None else [])
+            if isinstance(target, FeatureSchedulerTarget)
+        ]
 
-        for i in range(len(observations)):
-            observations[i] = targets_queue[i].observation
+        observations = ObservationArray(n=len(fbs_targets))
+
+        for i, target in enumerate(fbs_targets):
+            observations[i] = target.observation
 
         with open(filename, "wb") as fp:
             pickle.dump(
