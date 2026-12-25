@@ -31,3 +31,4 @@ class ScheduledTargetsInfo:
     failed: list[DriverTarget] = field(default_factory=list)
     unrecognized: list[int] = field(default_factory=list)
     observed: list[DriverTarget] = field(default_factory=list)
+    removed: list[DriverTarget] = field(default_factory=list)
