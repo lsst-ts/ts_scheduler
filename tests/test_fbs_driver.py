@@ -22,10 +22,14 @@
 import logging
 import os
 import pathlib
+import pickle
 import unittest
+import unittest.mock
 
 import pytest
+from lsst.ts.observing import ObservingBlock
 from lsst.ts.scheduler.driver import NoNsideError, NoSchedulerError, SurveyTopology
+from lsst.ts.scheduler.driver.driver_target import DriverTarget
 from lsst.ts.scheduler.utils.test.feature_scheduler_sim import FeatureSchedulerSim
 from numpy import full, isfinite, isscalar, nan, radians
 from rubin_scheduler.scheduler.basis_functions import StrictBandBasisFunction
@@ -392,6 +396,53 @@ class TestFeatureSchedulerDriver(unittest.TestCase):
         for target_1, target_2 in zip(targets_run_1, targets_run_2):
             with self.subTest(target_1=target_1, target_2=target_2):
                 self.assertEqual(f"{target_1}", f"{target_2}")
+
+    def test_save_state_with_target_not_from_fbs(self):
+        """Test saving the state when there are blocks added by users in the
+        list of targets (OBS-2074).
+        """
+        self.configure_scheduler_for_test()
+
+        fbs_targets = self.run_observations(register_observations=False)[:2]
+        assert len(fbs_targets) == 2
+
+        for targets_queue, expected_targets in (
+            ([self.make_block_target()], []),
+            ([fbs_targets[0], self.make_block_target(), fbs_targets[1]], fbs_targets),
+        ):
+            with self.subTest(n_targets=len(targets_queue)):
+                filename = self.driver.save_state(targets_queue)
+                self.files_to_delete.append(filename)
+
+                with open(filename, "rb") as fp:
+                    _, _, observations = pickle.load(fp)
+
+                assert len(observations) == len(expected_targets)
+                for observation, target in zip(observations, expected_targets):
+                    assert int(observation["ID"]) == target.targetid
+                    assert float(observation["RA"]) == target.ra_rad
+
+    def test_register_observation_target_not_from_fbs(self):
+        """Test that blocks added by users are not fed to the scheduler."""
+        self.configure_scheduler_for_test()
+
+        with unittest.mock.patch.object(
+            self.driver.scheduler, "add_observation"
+        ) as add_observation, unittest.mock.patch.object(
+            self.driver.schema_converter, "obs2opsim"
+        ) as obs2opsim:
+            self.driver.register_observation(self.make_block_target())
+
+        add_observation.assert_not_called()
+        obs2opsim.assert_not_called()
+
+    def make_block_target(self) -> DriverTarget:
+        """Make a target like the ones created by the addBlock command."""
+        return DriverTarget(
+            observing_block=ObservingBlock(
+                name="Test", program="BLOCK-1", constraints=[], scripts=[]
+            )
+        )
 
     def test_parse_observation_database(self):
         self.configure_scheduler_for_test()
