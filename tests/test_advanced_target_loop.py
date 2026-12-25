@@ -716,6 +716,56 @@ class AdvancedTargetLoopTestCase(
                 block_status_expected=BlockStatus.COMPLETED,
             )
 
+    async def test_add_block_not_running_scripts_removed(self) -> None:
+        """Test that a block is discarded when its scripts are removed from
+        the queue before they execute (OBS-2074).
+        """
+        async with self.components():
+            await salobj.set_summary_state(
+                self.queue_remote,
+                salobj.State.ENABLED,
+            )
+
+            await salobj.set_summary_state(
+                self.scheduler_remote,
+                salobj.State.ENABLED,
+                override="advance_target_loop_sequential_std_visit.yaml",
+            )
+
+            # Pause the queue so scripts do not execute.
+            await self.queue_remote.cmd_pause.start(timeout=STD_TIMEOUT)
+
+            await self.scheduler_remote.cmd_addBlock.set_start(
+                id="BLOCK-8",
+                timeout=STD_TIMEOUT,
+            )
+
+            for block_status_expected in (BlockStatus.STARTED, BlockStatus.EXECUTING):
+                await self.assert_next_block_id_status(
+                    block_id="BLOCK-8",
+                    block_status_expected=block_status_expected,
+                )
+
+            async with self.scheduler.target_loop_lock:
+                (target,) = self.scheduler.model.get_scheduled_targets()
+                sal_indices = list(target.get_sal_indices())
+
+            stop_scripts = self.queue_remote.cmd_stopScripts.DataType()
+            stop_scripts.length = len(sal_indices)
+            stop_scripts.terminate = False
+            for i, sal_index in enumerate(sal_indices):
+                stop_scripts.salIndices[i] = sal_index
+            await self.queue_remote.cmd_stopScripts.start(
+                stop_scripts, timeout=STD_TIMEOUT
+            )
+
+            await self.assert_next_block_id_status(
+                block_id="BLOCK-8",
+                block_status_expected=BlockStatus.INTERRUPTED,
+            )
+
+            assert self.scheduler.model.get_scheduled_targets() == []
+
     async def test_add_block_huge_block(self) -> None:
         async with self.components():
             # enable queue...
