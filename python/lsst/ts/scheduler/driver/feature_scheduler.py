@@ -706,16 +706,26 @@ class FeatureScheduler(Driver):
 
         return super().register_observed_target(target)
 
-    def register_observation(self, target: FeatureSchedulerTarget) -> None:
+    def register_observation(self, target: DriverTarget) -> None:
         """Register observation.
 
         Write the target observation into the observation database.
 
+        Targets that were not produced by the feature based scheduler, e.g.
+        blocks added by users, have no observation and are ignored.
+
         Parameters
         ----------
-        target : `FeatureSchedulerTarget`
+        target : `DriverTarget`
             Target to register.
         """
+
+        if not isinstance(target, FeatureSchedulerTarget):
+            self.log.debug(
+                f"Target {target!s} was not produced by the feature based scheduler. "
+                "Not registering observation."
+            )
+            return
 
         self.schema_converter.obs2opsim(
             target.observation,
