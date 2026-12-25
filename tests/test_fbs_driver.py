@@ -27,7 +27,8 @@ import unittest
 import pytest
 from lsst.ts.scheduler.driver import NoNsideError, NoSchedulerError, SurveyTopology
 from lsst.ts.scheduler.utils.test.feature_scheduler_sim import FeatureSchedulerSim
-from numpy import isscalar
+from numpy import isscalar, radians
+from rubin_scheduler.scheduler.basis_functions import StrictBandBasisFunction
 
 
 class TestFeatureSchedulerDriver(unittest.TestCase):
@@ -139,6 +140,69 @@ class TestFeatureSchedulerDriver(unittest.TestCase):
             self.assertAlmostEqual(observed_ra, target_ra)
             self.assertAlmostEqual(observed_dec, target_dec)
             self.assertEqual(observed_note, target_note)
+
+    def test_select_next_target_sets_sun_moon_altitude(self):
+        """Test that targets carry the altitude of the sun and the moon."""
+        self.configure_scheduler_for_test()
+
+        self.driver.update_conditions()
+        target = self.driver.select_next_target()
+
+        assert self.driver.conditions.sun_alt != 0.0
+        assert self.driver.conditions.moon_alt != 0.0
+        assert target.observation["sunAlt"][0] == pytest.approx(
+            self.driver.conditions.sun_alt
+        )
+        assert target.observation["moonAlt"][0] == pytest.approx(
+            self.driver.conditions.moon_alt
+        )
+
+        # Make sure the values survive being written to and read from the
+        # observation database, which is used to warm start the scheduler.
+        self.driver.register_observation(target)
+        registered_targets = self.driver.schema_converter.opsim2obs(
+            filename=self.driver.observation_database_name,
+        )
+        for field in ("sunAlt", "moonAlt"):
+            with self.subTest(field=field):
+                assert registered_targets[field][0] == pytest.approx(
+                    target.observation[field][0]
+                )
+
+    def test_observed_target_does_not_allow_free_band_change(self):
+        """Test that registering an observation does not cause the scheduler to
+        interpret the next visit as a twilight transition.
+
+        If the altitude of the sun is not set in the observation,
+        StrictBandBasisFunction rewards changing bands on every visit.
+        """
+        self.configure_scheduler_for_test()
+
+        # The simulation starts at sunrise, move back to full night, which is
+        # when a missing sun altitude looks like a twilight transition.
+        self.models["observatory_model"].reset()
+        self.models["observatory_model"].update_state(
+            self.start_time.unix - 4.0 * 60.0 * 60.0
+        )
+        self.driver.update_conditions()
+        assert self.driver.conditions.sun_alt < radians(-18.0)
+
+        target = self.driver.select_next_target()
+
+        current_band = self.driver.conditions.current_band
+        other_band = next(
+            band
+            for band in self.driver.conditions.mounted_bands
+            if band != current_band
+        )
+
+        same_band_reward = StrictBandBasisFunction(bandname=current_band)
+        other_band_reward = StrictBandBasisFunction(bandname=other_band)
+        for basis_function in (same_band_reward, other_band_reward):
+            basis_function.add_observation(target.observation)
+
+        assert same_band_reward(self.driver.conditions) == 1.0
+        assert other_band_reward(self.driver.conditions) == 0.0
 
     def test_select_next_target_with_cwfs(self):
         self.configure_scheduler_for_test_with_cwfs()
